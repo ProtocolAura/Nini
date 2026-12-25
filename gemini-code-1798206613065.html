@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Alfabeto Neerlandés</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: 'Comic Sans MS', 'Segoe UI', system-ui, sans-serif;
+      background: linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      color: #333;
+    }
+
+    #game-screen {
+      width: 100%;
+      max-width: 520px;
+      padding: 20px;
+      text-align: center;
+    }
+
+    #stars {
+      font-size: 2.2rem;
+      margin-bottom: 10px;
+      letter-spacing: 6px;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      margin: 0 0 12px;
+      color: #4a3f35;
+    }
+
+    #target-box {
+      background: #ffffff;
+      border-radius: 24px;
+      padding: 16px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.12);
+      margin-bottom: 24px;
+      cursor: pointer;
+    }
+
+    #target-letter {
+      font-size: 4.5rem;
+      font-weight: bold;
+      color: #ff6b6b;
+      line-height: 1;
+    }
+
+    #repeat-hint {
+      font-size: 0.95rem;
+      color: #777;
+      margin-top: 6px;
+    }
+
+    #options {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .btn-letter {
+      border: none;
+      border-radius: 22px;
+      padding: 28px 10px;
+      font-size: 3.4rem;
+      font-weight: bold;
+      color: white;
+      background: #4ecdc4;
+      box-shadow: 0 7px 0 #319c94, 0 10px 18px rgba(0,0,0,0.15);
+      cursor: pointer;
+      transition: transform 0.1s;
+    }
+
+    .btn-letter:active {
+      transform: translateY(5px);
+      box-shadow: 0 2px 0 #319c94;
+    }
+
+    .btn-letter.wrong {
+      background: #ff6b6b;
+      box-shadow: 0 7px 0 #c94747;
+      animation: shake 0.3s;
+    }
+
+    .btn-letter.correct {
+      background: #51cf66;
+      box-shadow: 0 7px 0 #379948;
+      transform: scale(1.05);
+    }
+
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-8px); }
+      75% { transform: translateX(8px); }
+    }
+
+    /* Botón inicial para conceder permiso de notificaciones */
+    #perm-btn {
+      margin-bottom: 14px;
+      padding: 10px 18px;
+      border: none;
+      border-radius: 14px;
+      background: #4a3f35;
+      color: #fff;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+
+    /* Pantalla de espera mientras se ve YouTube */
+    #reward-screen {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: linear-gradient(135deg, #4ecdc4 0%, #2b8a83 100%);
+      color: #fff;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      z-index: 100;
+    }
+
+    #reward-screen h2 {
+      font-size: 2.2rem;
+      margin: 0 0 12px;
+    }
+
+    #reward-countdown {
+      font-size: 4rem;
+      font-weight: bold;
+      font-variant-numeric: tabular-nums;
+      margin: 12px 0;
+    }
+
+    #manual-open-btn {
+      margin-top: 20px;
+      padding: 16px 28px;
+      border: none;
+      border-radius: 18px;
+      background: #ff6b6b;
+      color: #fff;
+      font-size: 1.2rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- JUEGO DEL ALFABETO -->
+  <div id="game-screen">
+    <button id="perm-btn" onclick="enableNotifications()">🔔 Activar aviso para YouTube</button>
+    <div id="stars">☆☆☆☆☆</div>
+    <h1>Busca la letra:</h1>
+    <div id="target-box" onclick="speakLetter(currentLetter)">
+      <div id="target-letter">A</div>
+      <div id="repeat-hint">🔊 Toca para escuchar</div>
+    </div>
+    <div id="options"></div>
+  </div>
+
+  <!-- PANTALLA MIENTRAS SE ABRE LA APP REAL DE YOUTUBE -->
+  <div id="reward-screen">
+    <h2>🎉 ¡Premio YouTube!</h2>
+    <p>Abriendo tu video...</p>
+    <div id="reward-countdown">01:30</div>
+    <button id="manual-open-btn" onclick="triggerYouTubeMacro()">Abrir YouTube ahora</button>
+  </div>
+
+  <script>
+    // ========= CONFIGURACIÓN =========
+    const STARS_FOR_REWARD = 5;   // Aciertos para ganar el premio
+    const REWARD_SECONDS = 90;    // 1,5 minutos = 90 segundos
+    // =================================
+
+    const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+    let stars = 0;
+    let currentLetter = '';
+    let rewardInterval = null;
+
+    // Comprobar si ya hay permiso de notificaciones
+    if ('Notification' in window && Notification.permission === 'granted') {
+      document.getElementById('perm-btn').style.display = 'none';
+    }
+
+    function enableNotifications() {
+      if (!('Notification' in window)) {
+        alert('Este navegador no soporta notificaciones.');
+        return;
+      }
+      Notification.requestPermission().then(permission => {
+        if (permission === 'granted') {
+          document.getElementById('perm-btn').style.display = 'none';
+        }
+      });
+    }
+
+    function speakLetter(letter) {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(letter.toLowerCase());
+      utter.lang = 'nl-NL';
+      utter.rate = 0.85;
+      window.speechSynthesis.speak(utter);
+    }
+
+    function updateStars() {
+      const filled = '⭐'.repeat(stars);
+      const empty = '☆'.repeat(STARS_FOR_REWARD - stars);
+      document.getElementById('stars').textContent = filled + empty;
+    }
+
+    function nextRound() {
+      currentLetter = ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+      document.getElementById('target-letter').textContent = currentLetter;
+
+      const choices = [currentLetter];
+      while (choices.length < 4) {
+        const rand = ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+        if (!choices.includes(rand)) choices.push(rand);
+      }
+      choices.sort(() => Math.random() - 0.5);
+
+      const optionsDiv = document.getElementById('options');
+      optionsDiv.innerHTML = '';
+
+      choices.forEach(letter => {
+        const btn = document.createElement('button');
+        btn.className = 'btn-letter';
+        btn.textContent = letter;
+        btn.onclick = () => checkAnswer(letter, btn);
+        optionsDiv.appendChild(btn);
+      });
+
+      setTimeout(() => speakLetter(currentLetter), 300);
+    }
+
+    function checkAnswer(selected, btn) {
+      speakLetter(selected);
+      if (selected === currentLetter) {
+        btn.classList.add('correct');
+        stars++;
+        updateStars();
+
+        setTimeout(() => {
+          if (stars >= STARS_FOR_REWARD) {
+            startReward();
+          } else {
+            nextRound();
+          }
+        }, 700);
+      } else {
+        btn.classList.add('wrong');
+        setTimeout(() => btn.classList.remove('wrong'), 400);
+      }
+    }
+
+    function triggerYouTubeMacro() {
+      // Dispara la notificación que lee MacroDroid
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('PREMIO_YOUTUBE', {
+          body: 'Abrir YouTube por 90 segundos',
+          silent: true
+        });
+      }
+    }
+
+    function startReward() {
+      document.getElementById('game-screen').style.display = 'none';
+      document.getElementById('reward-screen').style.display = 'flex';
+
+      // Enviar la señal a MacroDroid
+      triggerYouTubeMacro();
+
+      let remaining = REWARD_SECONDS;
+      updateCountdownText(remaining);
+
+      rewardInterval = setInterval(() => {
+        remaining--;
+        updateCountdownText(remaining);
+        if (remaining <= 0) {
+          finishReward();
+        }
+      }, 1000);
+    }
+
+    function updateCountdownText(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      document.getElementById('reward-countdown').textContent = `${m}:${s}`;
+    }
+
+    function finishReward() {
+      clearInterval(rewardInterval);
+      document.getElementById('reward-screen').style.display = 'none';
+      document.getElementById('game-screen').style.display = 'block';
+      stars = 0;
+      updateStars();
+      nextRound();
+    }
+
+    updateStars();
+    nextRound();
+  </script>
+</body>
+</html>
